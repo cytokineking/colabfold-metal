@@ -116,6 +116,12 @@ std::string pdbText(const std::vector<float>& pos, const std::vector<float>& pld
   for (int i = 0; i < L; ++i) {
     int aa = std::min(std::max(aatype[i], 0), 20);
     char chain = pdbChain(asym[i] - firstAsym);
+    // the residue number and the insertion code's column, as cuda/af2 writes them (a job's residueNumbering can pass 9999):
+    // four columns from -999 to 9999, five past that, wrapped modulo 100000 beyond - x stays at column 31
+    long long seq = (long long)ri[i] + 1;
+    if (seq < -9999 || seq > 99999) seq = ((seq % 100000) + 100000) % 100000;
+    char res[16];
+    snprintf(res, sizeof res, seq >= -999 && seq <= 9999 ? "%4d    " : "%5d   ", (int)seq);
     for (int a = 0; a < 37; ++a) {
       if (mask37[aa * 37 + a] == 0) continue;
       const float* p = &pos[((size_t)i * 37 + a) * 3];
@@ -210,6 +216,16 @@ int foldInput(const std::string& dir, const std::string& out, int recycles, Drop
   if (SAVE_DISTOGRAM && !distogram) { fprintf(stderr, "--save-distogram: this checkpoint has no distogram head\n"); return 1; }
   std::vector<int> aatype(M.hostI("aatype"), M.hostI("aatype") + L), ri(M.hostI("residue_index"), M.hostI("residue_index") + L),
                    asym(M.hostI("asym_id"), M.hostI("asym_id") + L);
+  // 🔴 THE STRUCTURE'S RESIDUE NUMBERS: the featuriser's output_residue_index (0-based; a job's residueNumbering) where it
+  // wrote one, else the model's positions - written into the final PDB and token_res_ids, as cuda/af2 does (6f51a8b1).
+  // residue_index stays the MODEL's (the fold, and each --frames pass, read it as cuda/af2's do). Reported by Kieran Didi
+  // in colabfold-metal #51: a numbered job's PDB and confidences here counted from 1
+  std::vector<int> outRi = ri;
+  if (M.has("output_residue_index")) {
+    if (M.len("output_residue_index") != (size_t)L)
+      die("output_residue_index has %zu entries for %d residues", M.len("output_residue_index"), L);
+    outRi.assign(M.hostI("output_residue_index"), M.hostI("output_residue_index") + L);
+  }
   std::vector<float> seqMask(M.hostF("seq_mask"), M.hostF("seq_mask") + L);
   const float* mask37 = M.hostF("c/atom37_mask");
   bool chains = false; for (int i = 1; i < L; ++i) chains |= asym[i] != asym[0];
@@ -380,7 +396,7 @@ int foldInput(const std::string& dir, const std::string& out, int recycles, Drop
   float ptm = (float)tmScore(tm.data(), L, asym, false), iptm = chains ? (float)tmScore(tm.data(), L, asym, true) : NAN;
   double mean = 0; for (float v : plddt) mean += v; mean /= L;
   std::vector<float> pos = download(so.pos37, (size_t)L * 37 * 3);
-  std::string text = pdbText(pos, plddt, L, aatype, asym, ri, mask37);
+  std::string text = pdbText(pos, plddt, L, aatype, asym, outRi, mask37);
   writeWhole(out, text.data(), text.size());
   // the chain-level scores as AlphaFold 3 defines them (ptm.h), as cuda/af2 writes them: its INTERFACE term (d0 from
   // the pair's own chains), every AF2 token a residue and so an anchor. One chain's interface d0 is every token's, so
@@ -466,7 +482,7 @@ int foldInput(const std::string& dir, const std::string& out, int recycles, Drop
     j += ",\n \"token_chain_ids\": [";
     for (int i = 0; i < L; ++i) { j += i ? ", \"" : "\""; j += chainId(i); j += "\""; }
     j += "],\n \"token_res_ids\": [";
-    for (int i = 0; i < L; ++i) { j += i ? ", " : ""; j += std::to_string(ri[i] + 1); }
+    for (int i = 0; i < L; ++i) { j += i ? ", " : ""; j += std::to_string((long long)outRi[i] + 1); }   // (the PDB's numbers)
     j += "]}\n";
     writeWhole(stem + "_confidences.json", j.data(), j.size());
     // the summary, in cuda/af2's layout: chain_ptm, chain_iptm (a complex), chain_pair_iptm, chain_pair_pae_min and
