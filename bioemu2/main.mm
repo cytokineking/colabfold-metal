@@ -15,7 +15,7 @@
 // residual is that stage's alone and a bug cannot hide behind, or be blamed on, an upstream one.
 #include "bioemu2.h"
 #include "standalone_api.h"
-#include "run_flags.h"      // --seed and --samples, read strictly as every port reads them
+#include "run_flags.h"      // --seed, --samples and every numeric flag, read strictly as every port reads them
 #include "weights_dir.h"   // --weights=, and its old names rewritten
 #include <chrono>
 #include <cmath>
@@ -239,20 +239,20 @@ int foldInput(const Opts& given) {
 }
 
 // a fold's own flags, the command line's and a served job's alike: 1 taken, 0 not one of them, -1 refused (its sentence
-// printed). --seed and --samples are read strictly (cpp/featurise/run_flags.h); --samples=0 is the stage check alone
+// printed). --seed, --samples and the numeric flags are read strictly (cpp/featurise/run_flags.h); --samples=0 is the stage check alone
 // (--oracle, gate.py), sampling nothing (cuda/bioemu2's)
 int flagInto(const std::string& f, Opts& o) {
   if (!f.compare(0, 6, "--out=")) o.out = f.substr(6);
   else if (!f.compare(0, 7, "--seed=")) { if (!lf::seedFlag(f.c_str() + 7, o.seed)) return -1; o.seedGiven = true; }
-  else if (!f.compare(0, 8, "--steps=")) o.steps = atoi(f.c_str() + 8);
+  else if (!f.compare(0, 8, "--steps=")) { if (!lf::intFlag("--steps", f.c_str() + 8, o.steps)) return -1; }
   else if (!f.compare(0, 10, "--samples=")) {
     if (f == "--samples=0") o.samples = 0;
     else if (!lf::samplesFlag(f.c_str() + 10, o.samples)) return -1;
     o.samplesGiven = true;
   }
   else if (f == "--defaults") o.defaults = true;    // the vendor's `bioemu2` CLI where unset (samplerRefused)
-  else if (!f.compare(0, 13, "--step-scale=")) o.stepScale = atof(f.c_str() + 13);
-  else if (!f.compare(0, 9, "--passes=")) o.passes = atoi(f.c_str() + 9);
+  else if (!f.compare(0, 13, "--step-scale=")) { if (!lf::numberFlag("--step-scale", f.c_str() + 13, o.stepScale)) return -1; }
+  else if (!f.compare(0, 9, "--passes=")) { if (!lf::intFlag("--passes", f.c_str() + 9, o.passes)) return -1; }
   else if (!f.compare(0, 10, "--sampler=")) o.sampler = f.substr(10);
   else if (!f.compare(0, 13, "--potentials=")) o.potentials = f.substr(13);
   else if (!f.compare(0, 9, "--frames=")) o.frames = f.substr(9);

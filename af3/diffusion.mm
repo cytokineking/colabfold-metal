@@ -3,6 +3,7 @@
 // depend on the noise level is prepared once a fold; a denoiser call runs every in-flight sample (NS) as one batch.
 #include "af3.h"
 #include "constraint_tables.h"
+#include "run_flags.h"   // (the sampler's numeric flags, read strictly: cpp/featurise)
 #include <cmath>
 #include <algorithm>
 #include <map>
@@ -593,13 +594,16 @@ bool samplerFlag(const char* f, SamplerOptions& o, bool* bad) {
   if (value("--update=", "euler", "exponential", o.exponential)) { o.multistep = false; o.given = true; return true; }
   if (!strcmp(f, "--no-churn")) { o.churn = false; o.given = true; return true; }
   if (!strncmp(f, "--step-scale=", 13)) {
-    o.stepScale = atof(f + 13);
+    if (!lf::numberFlag("--step-scale", f + 13, o.stepScale)) { refuse(); return true; }
     if (o.stepScale <= 0) { fprintf(stderr, "--step-scale takes a positive number, not %s\n", f + 13); refuse(); }
     o.given = true; return true;
   }
   if (!strncmp(f, "--motif=", 8)) { o.motifFile = f + 8; return true; }
-  if (!strncmp(f, "--motif-until=", 14)) { o.motifUntil = atof(f + 14); return true; }
-  if (!strncmp(f, "--multistep-below=", 18)) { o.multistepBelow = atof(f + 18); o.given = true; return true; }
+  if (!strncmp(f, "--motif-until=", 14)) { if (!lf::numberFlag("--motif-until", f + 14, o.motifUntil)) refuse(); return true; }
+  if (!strncmp(f, "--multistep-below=", 18)) {
+    if (!lf::numberFlag("--multistep-below", f + 18, o.multistepBelow)) { refuse(); return true; }
+    o.given = true; return true;
+  }
   if (!strncmp(f, "--schedule-split=", 17)) {
     if (sscanf(f + 17, "%lf:%d", &o.splitAt, &o.splitAbove) != 2 || o.splitAt <= 0 || o.splitAbove < 1) {
       fprintf(stderr, "--schedule-split=<A>:<steps above>, not %s\n", f + 17); refuse();

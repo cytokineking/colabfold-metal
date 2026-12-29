@@ -10,6 +10,7 @@
 #include "weights_dir.h"   // --weights=, and its old names rewritten
 #include "standalone_api.h"
 #include "af2_seed.h"   // (--seed=N for --use-dropout, parsed as cuda/af2 and the featuriser parse it)
+#include "run_flags.h"   // (every numeric flag read strictly: cpp/featurise, as cuda/af2)
 #include "ptm.h"   // (cpp/featurise/ptm.h: AF3's chain-level scores, every port's definition)
 #include "../cpp/structure.h"   // (chainNames: the job's chain ids)
 #include <dirent.h>
@@ -130,9 +131,9 @@ std::string pdbText(const std::vector<float>& pos, const std::vector<float>& pld
         double c[3] = {p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]};
         for (int d = 0; d < 3; ++d) q[d] = R[d * 3] * c[0] + R[d * 3 + 1] * c[1] + R[d * 3 + 2] * c[2] + ref[d];
       }
-      snprintf(line, sizeof line, "ATOM  %5d %-4s %3s %c%4d    %8.3f%8.3f%8.3f%6.2f%6.2f           %c\n", serial++,
+      snprintf(line, sizeof line, "ATOM  %5d %-4s %3s %c%s%8.3f%8.3f%8.3f%6.2f%6.2f           %c\n", serial++,
                strlen(ATOM37[a]) < 4 ? (std::string(" ") + ATOM37[a]).c_str() : ATOM37[a], RESTYPE3[aatype[i] > 19 ? 20 : aa],
-               chain, ri[i] + 1, q[0], q[1], q[2], 1.0, plddt[i], ATOM37[a][0]);
+               chain, res, q[0], q[1], q[2], 1.0, plddt[i], ATOM37[a][0]);
       out += line;
     }
   }
@@ -555,8 +556,8 @@ int foldMain(int argc, char** argv) {
     const char* a = argv[i];
     if (!strncmp(a, "--weights=", 10)) bundleDir = a + 10;   // af3-any-model's alphafold2/<model>
     else if (!strncmp(a, "--out=", 6)) out = a + 6;
-    else if (!strncmp(a, "--recycles=", 11)) recycles = atoi(a + 11);
-    else if (!strncmp(a, "--tolerance=", 12)) TOLERANCE = atof(a + 12);
+    else if (!strncmp(a, "--recycles=", 11)) { if (!lf::intFlag("--recycles", a + 11, recycles)) return 1; }
+    else if (!strncmp(a, "--tolerance=", 12)) { if (!lf::numberFlag("--tolerance", a + 12, TOLERANCE)) return 1; }
     else if (!strncmp(a, "--frames=", 9)) FRAMES_DIR = a + 9;
     else if (!strncmp(a, "--serve=", 8)) serveDir = a + 8;
     else if (!strncmp(a, "--wait-input", 12)) waitInput = true;
@@ -623,8 +624,8 @@ int foldMain(int argc, char** argv) {
       DropoutOptions jobDropout{dropout.enabled};
       for (auto& f : flags) {
         if (!f.compare(0, 6, "--out=")) jobOut = f.substr(6);
-        else if (!f.compare(0, 11, "--recycles=")) jobRecycles = atoi(f.c_str() + 11);
-        else if (!f.compare(0, 12, "--tolerance=")) TOLERANCE = atof(f.c_str() + 12);
+        else if (!f.compare(0, 11, "--recycles=")) { if (!lf::intFlag("--recycles", f.c_str() + 11, jobRecycles)) return 1; }
+        else if (!f.compare(0, 12, "--tolerance=")) { if (!lf::numberFlag("--tolerance", f.c_str() + 12, TOLERANCE)) return 1; }
         else if (!f.compare(0, 9, "--frames=")) FRAMES_DIR = f.substr(9);
         else if (f == "--save-distogram") SAVE_DISTOGRAM = true;
         else if (f == "--use-dropout") jobDropout.enabled = true;
