@@ -138,8 +138,8 @@ struct Confidence { std::vector<float> plddtAtom, plddtToken, pae, pairChainsIpt
 Confidence confidenceHead(int T, int A, float*& zTrunk, const float* sInputs, int Si, const float* xDevice, bool scores = false);
 
 // ---------------------------------------------------------------- output (output.mm)
-void writePdb(const std::string& templatePath, const std::string& out, const std::vector<float>& x,
-              const std::vector<float>* bfactor = nullptr);
+bool writePdb(const std::string& templatePath, const std::string& out, const std::vector<float>& x,
+              const std::vector<float>* bfactor = nullptr, bool preview = false);
 void writeConfidences(const std::string& pdb, int T, const Confidence& conf, const std::vector<float>& contacts);
 // a fold's files are named <stem>_*: --out less its .pdb or .cif (a CIF fold wrote export.cif_confidences.json; cuda/ef2's)
 inline std::string outStem(const std::string& out) {

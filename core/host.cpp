@@ -23,31 +23,48 @@ void closeOut(FILE* f, const std::string& path) {
     die("cannot write %s: %s", path.c_str(), strerror(err));
   }
 }
-void writeWhole(const std::string& path, const void* data, size_t bytes) {
-  if (path == "/dev/null") return;
+// A worker can stop reading previews while the fold is still running.
+static bool writeFailed(const std::string& path, int err, bool preview) {
+  if (!preview) die("cannot write %s: %s", path.c_str(), strerror(err));
+  fprintf(stderr, "warning: cannot write preview %s: %s\n", path.c_str(), strerror(err));
+  return false;
+}
+static FILE* openTemp(const std::string& path, bool preview = false) {
+  FILE* f = fopen((path + ".tmp").c_str(), "wb");
+  if (!f) writeFailed(path, errno ? errno : EIO, preview);
+  return f;
+}
+static bool publishTemp(FILE* f, const std::string& path, bool wrote, bool preview = false) {
+  int err = wrote && !ferror(f) ? 0 : (errno ? errno : EIO);
+  if (fclose(f) != 0 && !err) err = errno ? errno : EIO;
   const std::string tmp = path + ".tmp";
-  FILE* f = fopen(tmp.c_str(), "wb");
-  if (!f) die("cannot write %s: %s", path.c_str(), strerror(errno));
-  const bool wrote = (bytes == 0 || fwrite(data, 1, bytes, f) == bytes) && !ferror(f);
-  const int writeErr = wrote ? 0 : (errno ? errno : EIO);
-  const int closed = fclose(f);
-  const int closeErr = closed != 0 ? (errno ? errno : EIO) : 0;
-  if (!wrote || closed != 0 || rename(tmp.c_str(), path.c_str()) != 0) {
-    const int err = writeErr ? writeErr : (closeErr ? closeErr : (errno ? errno : EIO));
-    unlink(tmp.c_str());
-    die("cannot write %s: %s", path.c_str(), strerror(err));
-  }
+  if (!err && rename(tmp.c_str(), path.c_str()) == 0) return true;
+  if (!err) err = errno ? errno : EIO;
+  unlink(tmp.c_str());
+  return writeFailed(path, err, preview);
+}
+static bool writeFile(const std::string& path, const void* data, size_t bytes, bool preview) {
+  if (path == "/dev/null") return true;
+  FILE* f = openTemp(path, preview);
+  if (!f) return false;
+  return publishTemp(f, path, bytes == 0 || fwrite(data, 1, bytes, f) == bytes, preview);
+}
+void writeWhole(const std::string& path, const void* data, size_t bytes) {
+  writeFile(path, data, bytes, false);
+}
+bool writePreview(const std::string& path, const void* data, size_t bytes) {
+  return writeFile(path, data, bytes, true);
 }
 bool framesDirReady(const std::string& dir) {
   for (size_t at = 1; at <= dir.size(); ++at)
     if (at == dir.size() || dir[at] == '/') mkdir(dir.substr(0, at).c_str(), 0755);
   struct stat st;
   if (stat(dir.c_str(), &st) || !S_ISDIR(st.st_mode)) {
-    fprintf(stderr, "--frames=%s: not a directory, and one cannot be made there\n", dir.c_str());
+    fprintf(stderr, "warning: --frames=%s: not a directory, and one cannot be made there\n", dir.c_str());
     return false;
   }
   if (access(dir.c_str(), W_OK | X_OK) != 0) {
-    fprintf(stderr, "--frames=%s: directory is not writable\n", dir.c_str());
+    fprintf(stderr, "warning: --frames=%s: directory is not writable\n", dir.c_str());
     return false;
   }
   return true;
@@ -57,15 +74,15 @@ FILE* openNpy(const std::string& path, const std::vector<size_t>& shape) {
   for (size_t k = 0; k < shape.size(); ++k) dims += std::to_string(shape[k]) + (shape.size() == 1 || k + 1 < shape.size() ? "," : "");
   std::string header = "{'descr': '<f4', 'fortran_order': False, 'shape': (" + dims + "), }";
   header += std::string((64 - (10 + header.size() + 1) % 64) % 64, ' ') + "\n";
-  FILE* f = fopen((path + ".tmp").c_str(), "wb");
-  if (!f) { fprintf(stderr, "cannot write %s\n", path.c_str()); exit(1); }
+  FILE* f = openTemp(path);
   const unsigned short len = (unsigned short)header.size();
-  fwrite("\x93NUMPY\x01\x00", 1, 8, f); fwrite(&len, 2, 1, f); fwrite(header.data(), 1, header.size(), f);
+  if (fwrite("\x93NUMPY\x01\x00", 1, 8, f) != 8 || fwrite(&len, 2, 1, f) != 1 ||
+      fwrite(header.data(), 1, header.size(), f) != header.size())
+    publishTemp(f, path, false);
   return f;
 }
 void closeNpy(FILE* f, const std::string& path) {
-  // (and a rename that fails - the path a directory, say - is one too: it left <path>.tmp and said nothing)
-  if (fclose(f) != 0 || rename((path + ".tmp").c_str(), path.c_str()) != 0) { fprintf(stderr, "cannot write %s\n", path.c_str()); exit(1); }
+  publishTemp(f, path, true);
 }
 void softmaxRows(float* rows, size_t count, int bins) {
   for (size_t q = 0; q < count; ++q) {

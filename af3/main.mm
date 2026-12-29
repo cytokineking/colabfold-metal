@@ -74,8 +74,8 @@ struct FrameWriter {
       } else { out += line; out += '\n'; }
     }
     char name[64]; snprintf(name, sizeof name, "/frame-%04d.pdb", step);
-    writeWhole(dir + name, out.data(), out.size());
-    ++written;
+    if (writePreview(dir + name, out.data(), out.size())) ++written;
+    else dir.clear();
   }
 };
 
@@ -260,7 +260,7 @@ int foldInput(const std::string& dir, Options o) {
       std::vector<unsigned char> c8(c.size());
       for (size_t k = 0; k < c.size(); ++k) c8[k] = (unsigned char)std::min(255.f, std::max(0.f, std::rint(c[k] * 255.f)));
       char name[64]; snprintf(name, sizeof name, "/contacts-%02d-of-%02d.u8", pass, lastPass + 1);
-      writeWhole(o.frames + name, c8.data(), c8.size());
+      if (!writePreview(o.frames + name, c8.data(), c8.size())) o.frames.clear();
     }
     if (o.recycleTolerance > 0 && pass < lastPass) {
       std::vector<float> d = expectedDistances(t);

@@ -9,7 +9,9 @@
 namespace mt {
 // written to <path>.tmp and renamed into place: a reader never sees part of it
 void writeWhole(const std::string& path, const void* data, size_t bytes);
-// --frames=<dir>: made (and its parents) where it is not there, refused by name where it cannot be (cuda/'s framesDirReady)
+// The worker can remove its preview directory while a fold is running.
+bool writePreview(const std::string& path, const void* data, size_t bytes);
+// Try to create the preview directory and its parents. A warning disables previews for the fold.
 bool framesDirReady(const std::string& dir);
 // --save-distogram's file: a float32 NumPy .npy (format 1.0, the header padded to 64 bytes), streamed - opened at
 // <path>.tmp with its header, appended to, and renamed into place by closeNpy (cuda/af3's writeNpy, as a stream)

@@ -219,6 +219,7 @@ int foldInput(const std::string& dir, const std::string& out, int recycles, Drop
   float* paeD = allocT<float>(pairs); float* tmD = allocT<float>(pairs);
   std::vector<float> previous37, lastPos;
   std::vector<double> passRef; double passCentre[3] = {};
+  bool showFrames = !FRAMES_DIR.empty();
   int ran = passes; double converged = -1;
   double tf = now();
   for (int pass = 0; pass < passes; ++pass) {
@@ -328,7 +329,7 @@ int foldInput(const std::string& dir, const std::string& out, int recycles, Drop
     if (!lastPos.empty()) n += snprintf(said + n, sizeof said - n, "  moved %.2f A", caPairChange(lastPos, pos, seqMask, L));
     snprintf(said + n, sizeof said - n, "  %.1f ms", ms(passStart));      // (the pass's own time: the dev report reads it)
     printf("%s\n", said); fflush(stdout);
-    if (!FRAMES_DIR.empty()) {
+    if (showFrames) {
       char tag[32]; snprintf(tag, sizeof tag, "%02d-of-%02d", pass, passes);
       std::string base = FRAMES_DIR + "/", id = tag;
       std::vector<double> pts; double c[3] = {};
@@ -344,7 +345,7 @@ int foldInput(const std::string& dir, const std::string& out, int recycles, Drop
       std::vector<float> pae = download(paeD, pairs);
       std::vector<unsigned char> pae8(pairs);
       for (size_t k = 0; k < pairs; ++k) pae8[k] = (unsigned char)std::min(255.f, std::max(0.f, std::round(pae[k] / 0.125f)));
-      writeWhole(base + "pae-" + id + ".u8", pae8.data(), pairs);
+      showFrames = writePreview(base + "pae-" + id + ".u8", pae8.data(), pairs);
       if (distogram) {
         float* dh = scratch<float>("head.dgramHalf", pairs * 64); float* dg = scratch<float>("head.dgram", pairs * 64);
         float* cp = scratch<float>("head.contact", pairs);
@@ -354,15 +355,15 @@ int foldInput(const std::string& dir, const std::string& out, int recycles, Drop
         std::vector<float> ch = download(cp, pairs);
         std::vector<unsigned char> c8(pairs);
         for (size_t k = 0; k < pairs; ++k) c8[k] = (unsigned char)std::min(255.f, std::max(0.f, std::round(ch[k] * 255.f)));
-        writeWhole(base + "contacts-" + id + ".u8", c8.data(), pairs);
+        if (showFrames) showFrames = writePreview(base + "contacts-" + id + ".u8", c8.data(), pairs);
       }
       std::string js = "{\"meanPlddt\": " + std::to_string(mean) + ", \"ptm\": " + std::to_string(ptm)
                        + (iptm >= 0 ? ", \"iptm\": " + std::to_string(iptm) : std::string()) + ", \"plddt\": [";
       for (int i = 0; i < L; ++i) { char v[16]; snprintf(v, sizeof v, "%s%.2f", i ? ", " : "", plddt[i]); js += v; }
       js += "]}\n";
-      writeWhole(base + "pass-" + id + ".json", js.data(), js.size());
+      if (showFrames) showFrames = writePreview(base + "pass-" + id + ".json", js.data(), js.size());
       std::string text = pdbText(pos, plddt, L, aatype, asym, ri, mask37, R, c, passCentre);
-      writeWhole(base + "pass-" + id + ".pdb", text.data(), text.size());     // (last: a reader keys on it)
+      if (showFrames) showFrames = writePreview(base + "pass-" + id + ".pdb", text.data(), text.size());     // (last: a reader keys on it)
     }
     lastPos = pos;
     if (TOLERANCE > 0) {           // the early stop

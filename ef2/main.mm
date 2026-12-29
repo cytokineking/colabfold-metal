@@ -75,7 +75,7 @@ int foldInput(const Opts& given) {
     sampler.p = M.meta("meta/samplerRho"); sampler.sMin = M.meta("meta/samplerSigmaMin");
     sampler.sMax = M.meta("meta/samplerSigmaMax"); sampler.maxSigma = M.meta("meta/samplerMaxSigma");
   }
-  if (!o.frames.empty() && !framesDirReady(o.frames)) return 1;
+  bool showFrames = !o.frames.empty() && framesDirReady(o.frames);
   // --samples=N (cuda/ef2's): sample k is the sampler from seed + (k << 32), so sample 0 is the one-sample fold; each
   // is scored by the whole confidence head, the best written as --out and every one beside it as <stem>_sample<k>
   const int NSAMP = o.samples;
@@ -190,14 +190,11 @@ int foldInput(const Opts& given) {
   if ((opts.distogramProbs || opts.distogram) && o.out != "/dev/null")
     saveDistogram(z, T, C, opts.distogram ? stem + "_distogram_logits.npy" : "", opts.distogramProbs ? stem + "_distogram.npy" : "");
   releaseScratch({"dg."});
-  if (!o.frames.empty() && !contacts.empty()) {
+  if (showFrames && !contacts.empty()) {
     std::vector<unsigned char> bytes(contacts.size());
     for (size_t k = 0; k < contacts.size(); ++k) bytes[k] = (unsigned char)std::min(255.f, std::max(0.f, std::round(contacts[k] * 255.f)));
     std::string path = o.frames + "/contacts-00-of-01.u8";
-    FILE* f = fopen((path + ".tmp").c_str(), "wb");      // (its directory is the worker's: gone, it is said, not a crash)
-    if (!f) fprintf(stderr, "ef2: cannot write %s - its directory is gone\n", path.c_str());
-    else { fwrite(bytes.data(), 1, bytes.size(), f); fclose(f); }
-    rename((path + ".tmp").c_str(), path.c_str());
+    showFrames = writePreview(path, bytes.data(), bytes.size());
   }
   t0 = now();
   Denoiser dn = makeDenoiser(T, A, z, sInputs);
@@ -206,9 +203,10 @@ int foldInput(const Opts& given) {
   std::function<void(const float*, int, int)> onStep;
   std::vector<double> frameRef; double frameCentre[3] = {};
   std::vector<float> frameMask;
-  if (!o.frames.empty()) {
+  if (showFrames) {
     frameMask = download(dn.atoms.ctx.mask, A);
     onStep = [&](const float* dd, int step, int steps) {     // each step's prediction, superposed onto the first
+      if (!showFrames) return;
       std::vector<float> x = download(dd, (size_t)A * 3);
       std::vector<double> pts; std::vector<int> live;
       for (int a = 0; a < A; ++a) if (frameMask[a] > 0) { live.push_back(a); for (int k = 0; k < 3; ++k) pts.push_back(x[a * 3 + k]); }
@@ -224,8 +222,7 @@ int foldInput(const Opts& given) {
       }
       char name[64]; snprintf(name, sizeof name, "/frame-%04d-%04d.pdb", step, steps);
       std::string path = o.frames + name;
-      writePdb(o.dir + "/pdb.template", path + ".tmp", moved);
-      rename((path + ".tmp").c_str(), path.c_str());
+      showFrames = writePdb(o.dir + "/pdb.template", path, moved, nullptr, true);
     };
   }
   if (o.profile) profileStart();

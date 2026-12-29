@@ -149,8 +149,9 @@ std::vector<std::vector<std::vector<float>>> propagate(const Denoiser& d, const 
 }
 
 // the records of pdb.template (the featuriser's: an atom's index as x * 1000 + y) with these coordinates
-void writePdb(const std::string& templatePath, const std::string& out, const std::vector<float>& x) {
+bool writePdb(const std::string& templatePath, const std::string& out, const std::vector<float>& x, bool preview) {
   std::ifstream in(templatePath);
+  if (!in && preview) { fprintf(stderr, "warning: no preview template %s\n", templatePath.c_str()); return false; }
   if (!in) die("no %s (the featuriser writes it)", templatePath.c_str());
   std::string text = "REMARK   1 BioEmu2 (bioemu2-preview): no confidence head - the B-factor column is zero, not a pLDDT\n";
   std::string line;
@@ -163,7 +164,9 @@ void writePdb(const std::string& templatePath, const std::string& out, const std
     }
     text += line + "\n";
   }
+  if (preview) return writePreview(out, text.data(), text.size());
   writeWhole(out, text.data(), text.size());
+  return true;
 }
 
 static std::string stemOf(const std::string& pdb) {

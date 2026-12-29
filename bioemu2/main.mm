@@ -166,10 +166,11 @@ int foldInput(const Opts& given) {
   float* logits = scratch<float>("be2.dg.logits", P * B);
   distogram(z, logits);
   const std::vector<float> contacts = contactProbs(logits, T, B);
-  if (!o.frames.empty()) {      // (the page's live preview, LocalFold's python/localfold/worker.py's on_file: the trunk's contact map)
+  bool showFrames = !o.frames.empty();
+  if (showFrames) {      // (the page's live preview, LocalFold's python/localfold/worker.py's on_file: the trunk's contact map)
     std::vector<unsigned char> bytes(contacts.size());
     for (size_t k = 0; k < contacts.size(); ++k) bytes[k] = (unsigned char)std::min(255.f, std::max(0.f, std::round(contacts[k] * 255.f)));
-    writeWhole(o.frames + "/contacts-00-of-01.u8", bytes.data(), bytes.size());
+    showFrames = writePreview(o.frames + "/contacts-00-of-01.u8", bytes.data(), bytes.size());
   }
   releaseScratch();      // (the trunk's buffers are the denoiser's room)
   Denoiser d = staticContext(s, z, sInputs, Si, nullptr);
@@ -200,10 +201,11 @@ int foldInput(const Opts& given) {
       StepHook onStep;
       std::vector<double> ref; double centre[3] = {};
       std::vector<int> live;
-      if (!o.frames.empty()) {
+      if (showFrames) {
         const int* m = M.hostI("atom_mask");
         for (int a = 0; a < N; ++a) if (m[a]) live.push_back(a);
         onStep = [&](int step, int steps, const std::vector<float>& x) {
+          if (!showFrames) return;
           std::vector<double> pts;
           for (int a : live) for (int k = 0; k < 3; ++k) pts.push_back(x[a * 3 + k]);
           double c[3] = {};
@@ -217,7 +219,7 @@ int foldInput(const Opts& given) {
             for (int k = 0; k < 3; ++k) moved[live[q] * 3 + k] = (float)(R[k * 3] * p[0] + R[k * 3 + 1] * p[1] + R[k * 3 + 2] * p[2] + centre[k]);
           }
           char name[64]; snprintf(name, sizeof name, "/frame-%04d-%04d.pdb", step, steps);
-          writePdb(o.dir + "/pdb.template", o.frames + name, moved);
+          showFrames = writePdb(o.dir + "/pdb.template", o.frames + name, moved, true);
         };
       }
       out = sample(d, ss, o.seed, o.samples, {}, true, onStep);

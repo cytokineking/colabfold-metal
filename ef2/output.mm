@@ -5,12 +5,13 @@
 #include <cmath>
 #include <fstream>
 
-void writePdb(const std::string& templatePath, const std::string& out, const std::vector<float>& x, const std::vector<float>* bfactor) {
+bool writePdb(const std::string& templatePath, const std::string& out, const std::vector<float>& x, const std::vector<float>* bfactor, bool preview) {
   std::ifstream in(templatePath);
+  if (!in && preview) { fprintf(stderr, "warning: no preview template %s\n", templatePath.c_str()); return false; }
   if (!in) die("no %s (the featuriser writes it)", templatePath.c_str());
-  FILE* f = mt::openOut(out);
-  if (!f) die("cannot write %s", out.c_str());
-  std::string line;
+  FILE* f = preview ? nullptr : mt::openOut(out);
+  if (!preview && !f) die("cannot write %s", out.c_str());
+  std::string line, text;
   while (std::getline(in, line)) {
     if ((line.rfind("ATOM", 0) == 0 || line.rfind("HETATM", 0) == 0) && line.size() >= 66) {
       int atom = (int)lround(atof(line.substr(30, 8).c_str())) * 1000 + (int)lround(atof(line.substr(38, 8).c_str()));
@@ -19,9 +20,12 @@ void writePdb(const std::string& templatePath, const std::string& out, const std
                bfactor ? (*bfactor)[atom] : 0.0);
       line = line.substr(0, 30) + coords + line.substr(66);
     }
-    fprintf(f, "%s\n", line.c_str());
+    if (preview) { text += line; text += '\n'; }
+    else fprintf(f, "%s\n", line.c_str());
   }
+  if (preview) return mt::writePreview(out, text.data(), text.size());
   mt::closeOut(f, out);
+  return true;
 }
 
 // a square matrix as the confidence files write it: rows "[a, b, ...]" joined by ",\n  ", two decimals
