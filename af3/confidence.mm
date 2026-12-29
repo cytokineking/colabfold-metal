@@ -241,10 +241,13 @@ ConfidenceOut confidenceHead(Trunk& t, const float* pseudoBeta, bool lastSample)
         others = interfaceTmTerm(lg.data(), n, NB, centres.data(), asymH, seq.data(), asymH, seq.data(), n, true);
     }
     const std::vector<char> frame = tokenFrameMask(n);
+    // (RoseTTAFold3 anchors on every token: foundry's compute_ptm takes the max over all rows, frames or not -
+    // metrics/predicted_error.py; colabfold-jax #81, cuda/af3's confidenceTm. Its dialect: scores.cuh's rf3Scores)
+    const bool everyAnchor = flag("trunk.dialect.confidenceCaDgram");
     auto reduceOver = [&](const std::vector<float>& tm, bool interOnly) {
       double best = -1e30; bool any = false;
       for (int i = 0; i < n; ++i) {
-        if (!frame[i]) continue;
+        if (!frame[i] && !everyAnchor) continue;
         double tot = 0; int cnt = 0;
         for (int j = 0; j < n; ++j) {
           if (!(seq[i] > 0 && seq[j] > 0) || (interOnly && asymH[i] == asymH[j])) continue;

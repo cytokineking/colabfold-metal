@@ -363,7 +363,7 @@ int foldInput(const std::string& dir, Options o) {
                                     : confidenceHead(t, dBeta, lastSample);
       if (profiling()) profileReport("confidence", 30);
       confMs += ms(s1);
-      Scores ss = structureScores(xk);
+      Scores ss = structureScores(xk, o.samples);     // (a seed's samples: RoseTTAFold3's clash test reads the count, cuda/af3's)
       double score = rankingScore(ck.ptm, ck.iptm, ss);
       uint64_t sd = runs[c0 + k].first; int sk = runs[c0 + k].second;
       if (many) {
